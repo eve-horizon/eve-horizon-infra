@@ -13,6 +13,7 @@ Complete guide to deploying and operating an Eve Horizon instance. This covers f
   - [6. Run Cluster Setup](#6-run-cluster-setup)
   - [7. Deploy Eve Horizon](#7-deploy-eve-horizon)
   - [8. Verify](#8-verify)
+- [Fast Agent Job Starts](#fast-agent-job-starts)
 - [Day-to-Day Operations](#day-to-day-operations)
 - [CI/CD Workflows](#cicd-workflows)
 - [Monitoring](#monitoring)
@@ -275,6 +276,61 @@ the GPU (~90s), serves the request, and auto-stops after 30 minutes idle.
 
 **Cost:** Only pay for actual GPU time. EBS ($8/mo) is the only fixed cost.
 Typical staging usage: $20-35/mo.
+
+---
+
+## Fast Agent Job Starts
+
+From Eve 0.1.337, an agent job that names no resource class runs as the
+`job` runner class: a pod-local workspace, and small requests (250m CPU,
+1Gi memory, 1Gi of node disk; limits 2 CPU and 4Gi). A job starts in about
+a second on a free warm pod, in seconds on a spare or on a node with room
+and the runner image, and waits for a whole new node (a minute or more) when
+none has room. Earlier releases made every job
+a heavy runner with a fresh disk, which took minutes.
+
+To get fast starts:
+
+1. **Pre-started pods.** Eve has two kinds. Which one suits depends on the
+   project's runner egress and the cluster's network layer:
+   - **Warm pools** (agent-sandbox controller required). A warm pod gets its
+     project's labels only when a job claims it. From Eve 0.1.346, jobs of a
+     project whose runner egress is strict never take a warm pod, and where
+     the network layer is slow to apply a new label to a running pod (GKE
+     Dataplane V2 takes tens of seconds), keep warm pools at 0. Otherwise,
+     set the pool to the number of jobs that often start together, then
+     reconcile:
+     ```bash
+     eve system settings set runner.warm_pool.job 2
+     eve system security reconcile
+     ```
+   - **Spares** (from Eve 0.1.346). A spare is created ahead with its
+     project's labels, so it serves strict projects on any network layer.
+     After a job ends, Eve starts a spare for that project's next job, such as
+     a chat follow-up. A project's first job still gets a fresh pod. From
+     0.1.348 the spare starts once the job is over, not beside it.
+     ```bash
+     eve system settings set runner.spares.job 1     # per active project, at most 4
+     eve system settings set runner.spares.chat 1
+     eve system settings set runner.spares.max_total 4
+     ```
+   Eve's `docs/system/runner-pods.md` ("Warm capacity", "Spares") has the
+   detail.
+2. **Room on a node.** Runner pods need a node that stays up, with room for
+   the warm pods or spares plus the jobs that usually run at once, at the
+   requests above. Raise the minimum of the pool runner pods land on,
+   rather than letting it scale to zero. Memory, not CPU, is usually what an agent job
+   runs short of, so a high-memory machine type suits it.
+3. **Concurrency.** Set `ORCH_CONCURRENCY` on the orchestrator to at least
+   the number of jobs that should run at once (default 4), and
+   `ORCH_CONCURRENCY_MAX` above it if the auto-tuner is on.
+4. **Timeouts.** Leave `EVE_K8S_POD_READY_TIMEOUT` at its default (4m). Eve
+   holds it under the orchestrator's init watchdog, so a pod that cannot
+   start fails with its own reason.
+
+Every attempt records where its start-up went (`eve job diagnose <id>`,
+"Runner start-up"). Eve's `scripts/bench/job-start-latency.mjs` measures an
+instance's warm, cold and burst starts.
 
 ---
 
