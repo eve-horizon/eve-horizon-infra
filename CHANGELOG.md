@@ -7,22 +7,27 @@ Each entry includes **Sync impact** to guide what downstream agents need to do.
 
 ---
 
-## [2026-12-01]
+## [2026-12-03]
 
-### docs: fast agent job starts with Eve 0.1.337
+### docs: fast agent job starts with Eve 0.1.337 to 0.1.348
 
 - **Scope:** `DEPLOYMENT.md` ("Fast Agent Job Starts")
 - **Why:** Eve 0.1.337 runs a job that names no resource class as the
-  `job` runner class (pod-local workspace, small requests, warm-pool
-  eligible) instead of a heavy runner with a fresh disk, and records each
-  attempt's start-up. Fast starts then depend on the instance: a warm pool,
-  a runner node that stays up, and orchestrator concurrency.
+  `job` runner class (pod-local workspace, small requests) instead of a
+  heavy runner with a fresh disk, and records each attempt's start-up.
+  From 0.1.346, a project with strict runner egress never takes a warm pod
+  and can use spares instead (pre-started pods created with the project's
+  labels); 0.1.348 starts the next spare once a job is over. Fast starts
+  then depend on the instance: warm pools or spares, a runner node that
+  stays up, and orchestrator concurrency.
 - **Sync impact:** **review**. Nothing changes until an instance upgrades
   to 0.1.337. Then:
   - an instance that tuned its fallback resource class's `k8s` sizing
     should set `EVE_K8S_RUNNER_*` on the worker instead;
   - one that set `EVE_K8S_POD_READY_TIMEOUT` at or above the init watchdog
-    can drop it.
+    can drop it;
+  - from 0.1.346, an instance with strict projects, or on GKE Dataplane V2,
+    keeps warm pools at 0 and turns on spares if it wants pre-started pods.
 
 ## [2026-11-23]
 
